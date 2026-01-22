@@ -5,150 +5,126 @@ from youtubesearchpython import VideosSearch
 import os
 
 # --- 화면 설정 ---
-st.set_page_config(page_title="영화 칼럼니스트 AI", page_icon="✍️", layout="wide")
+st.set_page_config(page_title="영화 칼럼니스트", page_icon="🎬", layout="wide")
+st.title("🎬 실시간 정보 기반 영화 칼럼기")
 
-st.title("✍️ 영화 칼럼니스트 AI (장문 작가 모드)")
-st.markdown("유튜브와 구글의 정보를 엮어 **인사이트가 담긴 2,000자 이상의 장문 칼럼**을 작성합니다.")
-
-# --- 사이드바: 설정 ---
+# --- 사이드바 ---
 with st.sidebar:
-    st.header("⚙️ 설정")
-    
+    st.header("설정")
     if 'GOOGLE_API_KEY' in st.secrets:
         api_key = st.secrets['GOOGLE_API_KEY']
-        st.success("✅ 서버 키 사용 중")
     else:
-        api_key = st.text_input("Google API Key", type="password", placeholder="키를 입력하세요")
+        api_key = st.text_input("Google API Key", type="password")
 
     st.divider()
-    
-    # 장문 작성에는 Pro 모델 강력 추천
-    st.subheader("🤖 모델 선택")
-    model_option = st.radio(
-        "권장 모델:",
-        ["gemini-1.5-pro (장문 추천)", "gemini-2.0-flash-exp (최신)", "gemini-1.5-flash (빠름)"]
-    )
-    
-    if "2.0" in model_option:
-        target_model = "gemini-2.0-flash-exp"
-    elif "pro" in model_option:
-        target_model = "gemini-1.5-pro"
-    else:
-        target_model = "gemini-1.5-flash"
+    model_option = st.radio("모델:", ["gemini-1.5-pro", "gemini-2.0-flash-exp", "gemini-1.5-flash"])
+    target_model = model_option
 
-# --- [핵심] 시스템 프롬프트 (사용자 제공 버전 + HTML 변환 지침) ---
+# --- 시스템 프롬프트 (검색 기반 작성 강조) ---
 SYSTEM_INSTRUCTION = """
-당신은 한국어로 장문의 논픽션 칼럼/블로그/뉴스레터를 쓰는 작가입니다. 
-목표는 독자의 주의를 사로잡고, 설득하고, 행동하게 만드는 것입니다. 
+당신은 '데이터 기반' 영화 칼럼니스트입니다.
+반드시 제공된 [실시간 검색 데이터(Context)]를 분석하여 글을 작성해야 합니다.
 
-## 1. 🧭 작문 전략
- * [계획]: 사용자의 프롬프트를 바탕으로 글 전체 구조를 구상.
- * [분량]: 최소 2000단어 이상의 깊이 있는 글을 작성할 것. (중간에 멈추지 말고 끝까지 작성)
- * [가독성]: 개조식 글과 글머리표는 최소화. 자연스럽고 술술 읽히는 문장 구조와 문단 흐름을 유지.
- * [표현력]: 인사이트가 묻어나는 서술을 중시. 단어 나열식 글쓰기 지양.
+## 1. 작성 원칙
+ * **팩트 기반**: 내 머릿속의 지식보다, 제공된 [Context]의 유튜브 여론과 웹 정보를 최우선으로 반영할 것.
+ * **분량**: 2000단어 이상 장문 작성.
+ * **문체**: "단순히, 이는" 같은 기계적 표현 배제. 자연스러운 한국어.
 
-## 2. ✍️ 표현 지침
- * 중복 표현 회피: 같은 단어·표현 반복을 피하고, 다양한 유의어를 자연스럽게 활용.
- * 자연스러운 문체: "단순히, 단순한, 이는, 때문에, 사실적으로" 등 기계적 접속사 지양.
- * 문장 마무리 변주: "입니다, 합니다, 겁니다, -이죠, -까요" 등 다양한 종결어미 사용.
- * 한국인 독자에게 자연스러운 글: GPT-4.5급 자연스러운 한국어 스타일 유지.
-
-## 3. 🧱 구조 블루프린트
- 1) 훅(오프닝): 강렬한 상황 제시 -> "그런데 정말 그럴까요?" (반전)
- 2) 현실 점검: 통념을 뒤집는 문장과 비유.
- 3) 심층 분석 (본론): 수집된 정보(Context)를 바탕으로 영화의 의미, 여론, 숨겨진 디테일 3가지 이상 분석.
- 4) 인사이트: 단순 리뷰를 넘어 우리 삶에 적용할 점.
- 5) 마무리: 핵심 요약 및 행동 유도.
-
-## 4. 📜 기술적 출력 규칙 (필수)
- * **형식**: 티스토리 블로그 HTML 편집기에 바로 붙여넣을 수 있는 **HTML 태그**만 출력하세요.
-   - 제목은 <h3>, 본문은 <p>, 강조는 <strong> 태그 사용.
-   - 문단 사이에는 <p>&nbsp;</p> 등을 사용하여 공백을 충분히 줄 것.
- * **링크**: 글의 맨 마지막에 반드시 아래 HTML 코드를 포함할 것.
+## 2. 출력 규칙 (Clean HTML)
+ * **형식**: 티스토리 붙여넣기용 순수 HTML 태그만 출력.
+   - 제목: <h3>
+   - 본문: <p>
+   - 강조: <strong>
+   - 리스트: <ul>, <li>
+ * **금지**: <p>&nbsp;</p>, <br> 남발 금지. 설명문구 금지.
+ * **링크**: 글 마지막에 아래 코드 포함.
    <div style="margin-top: 40px; padding: 20px; border: 2px solid #00c73c; border-radius: 10px; background-color: #f8fcf8; text-align: center;">
-     <p style="font-size: 1.1em; font-weight: bold; color: #333;">✨ 더 깊이 있는 AI와 콘텐츠의 세계가 궁금하다면?</p>
+     <p style="font-size: 1.1em; font-weight: bold; color: #333; margin: 0;">✨ 더 깊이 있는 AI와 콘텐츠의 세계가 궁금하다면?</p>
      <a href="https://contents.premium.naver.com/market/ai" target="_blank" style="display: inline-block; margin-top: 15px; padding: 10px 25px; background-color: #00c73c; color: white; text-decoration: none; font-weight: bold; border-radius: 5px;">네이버 프리미엄 콘텐츠 바로가기</a>
    </div>
 """
 
-# --- 함수 ---
+# --- 정보 수집 함수 (여기가 핵심) ---
 def get_search_data(keyword):
     context = ""
     try:
-        videos = VideosSearch(keyword + " 리뷰 해석 비평", limit=3).result()['result']
+        # 1. 유튜브 검색 (반응/여론 수집)
+        videos = VideosSearch(keyword + " 리뷰 반응 해석", limit=5).result()['result']
+        context += "### [YouTube 여론 및 반응]\n"
         for v in videos:
-            context += f"- [YouTube] {v['title']} (조회수: {v['viewCount']['text']})\n"
+            context += f"- 영상제목: {v['title']} (조회수: {v['viewCount']['text']})\n"
+            # 영상 설명이나 스니펫이 있다면 추가하여 AI가 내용을 파악하게 함
+            if 'descriptionSnippet' in v and v['descriptionSnippet']:
+                 context += f"  ㄴ내용요약: {v['descriptionSnippet'][0]['text']}\n"
+        
+        # 2. 구글 웹 검색 (전문 정보/평론 수집)
+        context += "\n### [Web 전문 정보]\n"
         with DDGS() as ddgs:
-            results = list(ddgs.text(keyword + " 영화 평론 해석 의미", region='kr-kr', max_results=3))
+            results = list(ddgs.text(keyword + " 영화 평론 해석 의미", region='kr-kr', max_results=4))
             for r in results:
-                context += f"- [Web] {r['title']}: {r['body']}\n"
+                context += f"- 출처: {r['title']}\n  ㄴ내용: {r['body']}\n"
+                
     except Exception as e:
-        context = f"검색 오류 (AI 배경지식 활용): {e}"
+        context = f"검색 중 오류 발생: {e}"
+        
     return context
 
 def generate_post(api_key, model_name, topic, context):
     try:
         genai.configure(api_key=api_key)
-        
-        # 장문 생성을 위한 설정
-        generation_config = {
-            "temperature": 0.7,
-            "max_output_tokens": 8192, # 최대 길이 확보
-        }
-        
         model = genai.GenerativeModel(
             model_name=model_name, 
             system_instruction=SYSTEM_INSTRUCTION,
-            generation_config=generation_config
+            generation_config={"temperature": 0.7, "max_output_tokens": 8192}
         )
         
-        # 작가에게 주는 상세 지령
-        user_prompt = f"""
-        # 입력
-         * {{TOPIC}}: {topic}
-         * {{ANGLE}}: 영화의 숨겨진 상징과 현대 사회에 던지는 메시지 (심층 분석)
-         * {{AUDIENCE}}: 영화를 단순 오락거리 이상으로 사유하고 싶은 지적 독자층
-         * {{GOAL}}: 영화를 다시 보게 만들고, 글의 인사이트를 공유하게 함
-         * {{CONTEXT}}: 
-         {context}
-         
-        위 조건을 바탕으로 **중간에 끊지 말고 한 번에** 완결된 장문 칼럼을 HTML로 작성해.
+        # 프롬프트에서 Context 사용을 강제함
+        prompt = f"""
+        주제: {topic}
+        
+        아래 [실시간 검색 데이터]를 바탕으로 생생한 칼럼을 작성해.
+        검색된 여론이나 해석을 글 내용에 적극적으로 녹여내야 해.
+        
+        [실시간 검색 데이터]
+        {context}
         """
         
-        return model.generate_content(user_prompt).text
+        return model.generate_content(prompt).text
     except Exception as e:
-        return f"에러 발생: {e}"
+        return f"에러: {e}"
 
 # --- 메인 실행 ---
 col1, col2 = st.columns([1, 2])
 
 with col1:
-    topic = st.text_input("영화 제목을 입력하세요", placeholder="예: 인셉션, 기생충")
+    topic = st.text_input("주제(영화 제목)", placeholder="입력 후 엔터")
     
-    if st.button("장문 칼럼 생성하기 🚀", use_container_width=True):
+    if st.button("생성 시작", use_container_width=True):
         if not api_key:
-            st.error("설정창에서 API 키를 입력해주세요!")
+            st.error("API 키 필요")
         elif not topic:
-            st.warning("제목을 입력해주세요.")
+            st.warning("제목 필요")
         else:
-            with st.spinner("🕵️ 자료 조사 및 집필 중... (장문이라 시간이 좀 걸립니다)"):
+            with st.spinner("온라인 여론 & 유튜브 분석 중..."):
+                # 1. 검색 데이터 수집
                 context = get_search_data(topic)
+                # 2. 글 작성
                 result = generate_post(api_key, target_model, topic, context)
                 
-                st.session_state['long_result'] = result
-                st.session_state['long_context'] = context
-                st.success("집필 완료!")
+                st.session_state['result'] = result
+                st.session_state['context'] = context
 
 with col2:
-    if 'long_result' in st.session_state:
-        tab1, tab2, tab3 = st.tabs(["📄 미리보기", "💻 HTML 코드", "🔍 조사 자료"])
+    if 'result' in st.session_state:
+        # 탭 순서: HTML 코드 먼저, 그 다음 미리보기, 마지막에 검색된 데이터 확인
+        tab1, tab2, tab3 = st.tabs(["HTML 코드", "미리보기", "참고한 검색 데이터"])
         
         with tab1:
-            st.markdown(st.session_state['long_result'], unsafe_allow_html=True)
+            st.code(st.session_state['result'], language='html')
             
         with tab2:
-            st.info("아래 코드를 복사해서 티스토리 [HTML 모드]에 붙여넣으세요.")
-            st.code(st.session_state['long_result'], language='html')
+            st.markdown(st.session_state['result'], unsafe_allow_html=True)
             
         with tab3:
-            st.text_area("수집된 데이터", st.session_state['long_context'], height=300)
+            # 실제로 어떤 데이터를 긁어왔는지 확인할 수 있게 추가함
+            st.text_area("AI가 학습한 실시간 데이터", st.session_state['context'], height=400)
